@@ -105,7 +105,7 @@
 <body>
   <div>
     <h1>Глобус (geoOrthographic)</h1>
-    <p class="hint">Перетаскивайте глобус для вращения. Окно клипа и масштаб настраиваются справа.</p>
+    <p class="hint">Перетаскивайте глобус для вращения. Колесо мыши — масштаб. Окно клипа и масштаб также настраиваются справа.</p>
     <div id="chart-wrap"></div>
   </div>
   <aside class="panel">
@@ -192,6 +192,23 @@
     });
 
   globeG.call(drag);
+
+  const scaleMin = +d3.select("#proj-scale").attr("min");
+  const scaleMax = +d3.select("#proj-scale").attr("max");
+  const wheelFactor = 1.08;
+  wrap.node().addEventListener(
+    "wheel",
+    (event) => {
+      event.preventDefault();
+      let s = projection.scale();
+      if (event.deltaY < 0) s *= wheelFactor;
+      else s /= wheelFactor;
+      s = Math.round(Math.max(scaleMin, Math.min(scaleMax, s)));
+      d3.select("#proj-scale").property("value", s);
+      updateScaleFromUI();
+    },
+    { passive: false }
+  );
 
   d3.select("#clip-x,#clip-y,#clip-w,#clip-h").on("input", updateClipFromUI);
   d3.select("#proj-scale").on("input", updateScaleFromUI);
