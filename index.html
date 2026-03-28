@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Глобус — ортографическая проекция D3</title>
+  <!-- Локально: при блокировке fetch с file:// откройте через статический сервер, например: npx serve . -->
+  <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client/dist/topojson.js"></script>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #1a2332;
+      --text: #e6edf3;
+      --muted: #8b9cb3;
+      --accent: #58a6ff;
+      --border: #30363d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, Segoe UI, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.25rem;
+      padding: 1.25rem;
+      align-items: flex-start;
+    }
+    h1 {
+      font-size: 1.15rem;
+      font-weight: 600;
+      margin: 0 0 0.5rem;
+    }
+    .hint { color: var(--muted); font-size: 0.875rem; margin-bottom: 1rem; }
+    #chart-wrap {
+      background: #06080c;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      overflow: hidden;
+      line-height: 0;
+    }
+    svg { display: block; }
+    .sphere { fill: #1b2838; stroke: #2d3d52; stroke-width: 1; }
+    .country {
+      fill: #3d5a4a;
+      stroke: #1a2f28;
+      stroke-width: 0.35;
+    }
+    .country:hover { fill: #4a6b5a; }
+    .panel {
+      width: 280px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem 1.1rem;
+    }
+    .panel h2 {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin: 1rem 0 0.5rem;
+    }
+    .panel h2:first-of-type { margin-top: 0; }
+    label.row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      font-size: 0.8125rem;
+      margin-bottom: 0.45rem;
+    }
+    label.row input[type="range"] { flex: 1; min-width: 0; }
+    label.row .val {
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+      width: 3rem;
+      text-align: right;
+    }
+    button#btn-france {
+      width: 100%;
+      margin-top: 0.5rem;
+      padding: 0.55rem 0.75rem;
+      border-radius: 6px;
+      border: 1px solid var(--accent);
+      background: rgba(88, 166, 255, 0.12);
+      color: var(--accent);
+      font-size: 0.875rem;
+      cursor: pointer;
+    }
+    button#btn-france:hover {
+      background: rgba(88, 166, 255, 0.22);
+    }
+    .frame-rect {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 2;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div>
+    <h1>Глобус (geoOrthographic)</h1>
+    <p class="hint">Перетаскивайте глобус для вращения. Окно клипа и масштаб настраиваются справа.</p>
+    <div id="chart-wrap"></div>
+  </div>
+  <aside class="panel">
+    <h2>Окно клипа</h2>
+    <label class="row">X <input type="range" id="clip-x" min="0" max="880" value="280" /><span class="val" id="clip-x-v"></span></label>
+    <label class="row">Y <input type="range" id="clip-y" min="0" max="520" value="150" /><span class="val" id="clip-y-v"></span></label>
+    <label class="row">Ширина <input type="range" id="clip-w" min="80" max="920" value="400" /><span class="val" id="clip-w-v"></span></label>
+    <label class="row">Высота <input type="range" id="clip-h" min="80" max="560" value="300" /><span class="val" id="clip-h-v"></span></label>
+    <h2>Глобус</h2>
+    <label class="row">Масштаб <input type="range" id="proj-scale" min="120" max="480" value="240" /><span class="val" id="proj-scale-v"></span></label>
+    <button type="button" id="btn-france">Центр — Франция</button>
+  </aside>
+
+  <script>
+(function () {
+  const W = 960;
+  const H = 600;
+  const cx = W / 2;
+  const cy = H / 2;
+
+  const wrap = d3.select("#chart-wrap");
+  const svg = wrap.append("svg").attr("width", W).attr("height", H);
+
+  svg.append("rect")
+    .attr("width", W)
+    .attr("height", H)
+    .attr("fill", "#06080c");
+
+  const defs = svg.append("defs");
+  const clip = defs.append("clipPath").attr("id", "view-window");
+  const clipRect = clip.append("rect").attr("id", "clip-rect");
+
+  const frameRect = svg.append("rect").attr("class", "frame-rect");
+
+  const clipped = svg.append("g").attr("clip-path", "url(#view-window)");
+  const globeG = clipped.append("g").attr("cursor", "grab");
+
+  const spherePath = globeG.append("path").attr("class", "sphere");
+  const countriesG = globeG.append("g");
+
+  const projection = d3.geoOrthographic()
+    .scale(240)
+    .translate([cx, cy])
+    .clipAngle(90);
+
+  const path = d3.geoPath().projection(projection);
+
+  function updateClipFromUI() {
+    const x = +d3.select("#clip-x").property("value");
+    const y = +d3.select("#clip-y").property("value");
+    const w = +d3.select("#clip-w").property("value");
+    const h = +d3.select("#clip-h").property("value");
+    clipRect.attr("x", x).attr("y", y).attr("width", w).attr("height", h);
+    frameRect.attr("x", x).attr("y", y).attr("width", w).attr("height", h);
+    d3.select("#clip-x-v").text(x);
+    d3.select("#clip-y-v").text(y);
+    d3.select("#clip-w-v").text(w);
+    d3.select("#clip-h-v").text(h);
+  }
+
+  function updateScaleFromUI() {
+    const s = +d3.select("#proj-scale").property("value");
+    projection.scale(s);
+    d3.select("#proj-scale-v").text(s);
+    redraw();
+  }
+
+  function redraw() {
+    spherePath.datum({ type: "Sphere" }).attr("d", path);
+    countriesG.selectAll("path.country").attr("d", path);
+  }
+
+  const drag = d3.drag()
+    .on("start", () => { globeG.attr("cursor", "grabbing"); })
+    .on("end", () => { globeG.attr("cursor", "grab"); })
+    .on("drag", (event) => {
+      const rotate = projection.rotate();
+      const k = 75 / projection.scale();
+      const lambda = rotate[0] + event.dx * k;
+      const phi = rotate[1] - event.dy * k;
+      const clampedPhi = Math.max(-90, Math.min(90, phi));
+      projection.rotate([lambda, clampedPhi, rotate[2]]);
+      redraw();
+    });
+
+  globeG.call(drag);
+
+  d3.select("#clip-x,#clip-y,#clip-w,#clip-h").on("input", updateClipFromUI);
+  d3.select("#proj-scale").on("input", updateScaleFromUI);
+
+  d3.select("#btn-france").on("click", () => {
+    projection.rotate([-2, -46, 0]);
+    d3.select("#proj-scale").property("value", 320);
+    updateScaleFromUI();
+  });
+
+  updateClipFromUI();
+  updateScaleFromUI();
+
+  const dataUrl = "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json";
+
+  fetch(dataUrl)
+    .then((r) => {
+      if (!r.ok) throw new Error(r.statusText);
+      return r.json();
+    })
+    .then((world) => {
+      const land = topojson.feature(world, world.objects.countries);
+      countriesG
+        .selectAll("path.country")
+        .data(land.features)
+        .join("path")
+        .attr("class", "country")
+        .attr("d", path);
+      redraw();
+    })
+    .catch((err) => {
+      countriesG
+        .append("text")
+        .attr("x", cx)
+        .attr("y", cy)
+        .attr("text-anchor", "middle")
+        .attr("fill", "#f85149")
+        .attr("font-size", 14)
+        .text("Не удалось загрузить карту: " + err.message);
+    });
+})();
+  </script>
+</body>
+</html>
