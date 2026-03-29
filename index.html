@@ -63,6 +63,12 @@
       stroke-width: 2;
       pointer-events: none;
     }
+    .paris-marker {
+      fill: var(--accent);
+      stroke: #e6edf3;
+      stroke-width: 1.5;
+      pointer-events: none;
+    }
   </style>
 </head>
 <body>
@@ -91,8 +97,13 @@
   const spherePath = globeG.append("path").attr("class", "sphere");
   const countriesG = globeG.append("g");
 
+  const parisLonLat = [2.3522, 48.8566];
+  const PARIS_MARKER_REF_SCALE = 2400;
+  const PARIS_MARKER_RADIUS_AT_REF = 6;
+  const parisMarker = globeG.append("circle").attr("class", "paris-marker");
+
   const projection = d3.geoOrthographic()
-    .scale(240)
+    .scale(PARIS_MARKER_REF_SCALE)
     .translate([W / 8, H / 2])
     .clipAngle(90);
 
@@ -121,6 +132,18 @@
   function redraw() {
     spherePath.datum({ type: "Sphere" }).attr("d", path);
     countriesG.selectAll("path.country").attr("d", path);
+    const p = projection(parisLonLat);
+    const markerR =
+      PARIS_MARKER_RADIUS_AT_REF * (projection.scale() / PARIS_MARKER_REF_SCALE);
+    if (p) {
+      parisMarker
+        .style("display", null)
+        .attr("cx", p[0])
+        .attr("cy", p[1])
+        .attr("r", markerR);
+    } else {
+      parisMarker.style("display", "none");
+    }
   }
 
   const drag = d3.drag()
