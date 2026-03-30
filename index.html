@@ -98,12 +98,25 @@
   const countriesG = globeG.append("g");
 
   const parisLonLat = [2.3522, 48.8566];
+  const VIENNA_LON_LAT = [16.3738, 48.2082];
+  const INITIAL_ROTATE = [-VIENNA_LON_LAT[0], -VIENNA_LON_LAT[1], 0];
+
   const PARIS_MARKER_REF_SCALE = 2400;
   const PARIS_MARKER_RADIUS_AT_REF = 6;
   const parisMarker = globeG.append("circle").attr("class", "paris-marker");
 
+  let franceHovered = false;
+
+  function isFrance(feature) {
+    if (!feature) return false;
+    if (String(feature.id) === "250") return true;
+    const n = feature.properties && feature.properties.name;
+    return n === "France";
+  }
+
   const projection = d3.geoOrthographic()
     .scale(PARIS_MARKER_REF_SCALE)
+    .rotate(INITIAL_ROTATE)
     .translate([W / 8, H / 2])
     .clipAngle(90);
 
@@ -135,7 +148,7 @@
     const p = projection(parisLonLat);
     const markerR =
       PARIS_MARKER_RADIUS_AT_REF * (projection.scale() / PARIS_MARKER_REF_SCALE);
-    if (p) {
+    if (franceHovered && p) {
       parisMarker
         .style("display", null)
         .attr("cx", p[0])
@@ -209,7 +222,19 @@
         .data(land.features)
         .join("path")
         .attr("class", "country")
-        .attr("d", path);
+        .attr("d", path)
+        .on("mouseenter", function (event, d) {
+          if (isFrance(d)) {
+            franceHovered = true;
+            redraw();
+          }
+        })
+        .on("mouseleave", function (event, d) {
+          if (isFrance(d)) {
+            franceHovered = false;
+            redraw();
+          }
+        });
       redraw();
     })
     .catch((err) => {
